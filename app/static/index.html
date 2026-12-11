@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1020"><title>Arenax — Tournament Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="/static/css/style.css?v=3">
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar">
+<a class="brand" href="#"><span class="logo">A</span><span><b>Arenax</b><small>Play · Compete · Win</small></span></a>
+<nav>
+<a class="nav active" href="#dashboard" data-page="Dashboard"><i data-lucide="house"></i>Dashboard</a>
+<a class="nav" href="#tournaments" data-page="Tournaments"><i data-lucide="trophy"></i>Tournaments</a>
+<a class="nav" href="#registrations" data-page="My Registrations"><i data-lucide="clipboard-list"></i>My Registrations</a>
+<a class="nav" href="#wallet" data-page="Wallet"><i data-lucide="wallet"></i>Payments & History</a>
+<a class="nav" href="#leaderboard" data-page="Leaderboard"><i data-lucide="chart-no-axes-column-increasing"></i>Leaderboard</a>
+<a class="nav" href="#chat" data-page="Chat"><i data-lucide="message-circle"></i>Support Chat</a>
+<a class="nav" href="#announcements" data-page="Announcements"><i data-lucide="megaphone"></i>Announcements</a>
+<a class="nav" href="#notifications" data-page="Notifications"><i data-lucide="bell"></i>Notifications</a>
+<a class="nav" href="#profile" data-page="Profile"><i data-lucide="circle-user-round"></i>Profile</a>
+<a class="nav hidden" href="#admin" data-page="Admin Panel"><i data-lucide="shield-check"></i>Admin Panel <span class="arrow">›</span></a>
+</nav>
+<div class="premium"><div class="crown">♛</div><b>Go Premium</b><p>Unlock more features<br>and get exclusive perks!</p><button class="primary full" data-toast="Premium feature is a demo placeholder.">Upgrade Now →</button></div>
+</aside>
+<main class="main">
+<header class="topbar">
+<button class="icon menu" id="menu"><i data-lucide="menu"></i></button>
+<label class="search"><i data-lucide="search"></i><input id="search" placeholder="Search tournaments..."></label>
+<div class="topright"><button class="icon theme" id="theme"><i data-lucide="moon"></i></button><button class="icon bell" id="notifications" aria-label="Notifications"><i data-lucide="bell"></i></button>
+<div class="user" id="userBox"><div class="userpic">SI</div><div><b id="userName">Guest User</b><small id="userRole">Sign in to continue</small></div><button id="authOpen" class="signin">Sign in</button></div></div>
+</header>
+<section class="hero-stats">
+<article class="hero"><div class="hero-text"><div class="event">🔥 Biggest Event of the Year</div><h1>Arenax<br>Tournament <strong>2026</strong></h1><p>Show your skills. Compete with the community!</p><div class="hero-bottom"><button class="primary" data-toast="Choose a tournament below to view registration details.">Register Now <b>→</b></button><span><i data-lucide="calendar-days"></i> Dec 20, 2026</span></div></div><div class="hero-image"></div><div class="dots"><b></b><i></i><i></i></div></article>
+<div class="stats">
+<article class="stat"><div class="stat-head"><i class="gold" data-lucide="trophy"></i><span>↑ 20%</span></div><b id="totalTournaments">12+</b><small>Total Tournaments</small></article>
+<article class="stat"><div class="stat-head"><i class="cyan" data-lucide="users"></i><span>↑ 15%</span></div><b>24.8K+</b><small>Total Players</small></article>
+<article class="stat"><div class="stat-head"><i class="blue" data-lucide="wallet"></i><span>↑ 25%</span></div><b>৳ 8.5L+</b><small>Total Prize Pool</small></article>
+<article class="stat"><div class="stat-head"><i class="blue" data-lucide="check-circle"></i><span>↑ 2%</span></div><b>98%</b><small>Success Rate</small></article>
+</div></section>
+<section class="columns">
+<div class="left">
+<article class="panel"><div class="panel-head"><h2><i data-lucide="chart-no-axes-column-increasing"></i>Tournament Overview</h2><select id="period"><option>Last 30 Days</option><option>Last 7 Days</option><option>Last 12 Months</option></select></div><div class="chart"><canvas id="chart"></canvas></div></article>
+<article class="panel"><div class="panel-head"><h2><i data-lucide="zap"></i>Recent Activity</h2><a href="#activity">View All →</a></div><div id="activityList">
+<div class="activity-row"><img src="/static/images/rafi.jpg"><div><b>Rafi Ahmed</b> registered for BGMI Championship<small>2 minutes ago</small></div><i class="online"></i></div>
+<div class="activity-row"><div class="money">৳</div><div><b>Wallet activity</b> — sample transaction<small>5 minutes ago</small></div><i class="online"></i></div>
+<div class="activity-row"><img src="/static/images/tanvir.jpg"><div><b>Tanvir Hasan</b> won the Free Fire Tournament<small>12 minutes ago</small></div><span>🏆</span></div></div></article>
+</div>
+<div class="right">
+<article class="panel"><div class="panel-head"><h2><i data-lucide="calendar-days"></i>Upcoming Tournaments</h2><a href="#tournaments">View All →</a></div><div id="tournamentList" class="tournament-list"><div class="loading">Loading tournaments…</div></div></article>
+<article class="offer"><div><label>Special Offer</label><h2>Tournament Updates</h2><p>Stay informed about upcoming events</p><button data-toast="Browse the tournament list for current events.">View Events →</button></div><span class="gift">🎁</span></article>
+</div></section>
+<section id="adminView" class="admin-view hidden"></section>
+<footer>Made for players, built for champions. <span>ArenaX © 2026</span></footer>
+</main></div>
+<div class="toast" id="toast"></div>
+<div class="modal hidden" id="authModal"><div class="modal-card"><button class="close" id="authClose">×</button><h2 id="authTitle">Sign in</h2><p class="modal-muted">Use your ArenaX account</p><form id="authForm"><label id="nameWrap" class="hidden">Display name<input id="displayName" autocomplete="name"></label><label>Email<input id="email" type="email" required autocomplete="email"></label><label>Password<input id="password" type="password" required minlength="8" autocomplete="current-password"></label><button class="primary full" id="authSubmit">Sign in</button></form><p class="switch-auth" id="authSwitch">New here? <button type="button">Create account</button></p><p class="modal-muted" id="authMessage"></p></div></div>
+<script src="/static/js/app.js?v=3"></script>
+</body></html>
