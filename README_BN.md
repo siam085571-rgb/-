@@ -43,3 +43,27 @@
 - Notifications app-এর ভিতরের database notifications; browser push notification নয়।
 - Admin-দের payment references যাচাই করার আলাদা দায়িত্ব আছে; শুধু transaction ID দেখেই approve করা উচিত নয়।
 - HTTPS Render domain ব্যবহার করো এবং `SECRET_KEY` গোপন রাখো।
+
+## Tournament Community + Team System (নতুন)
+
+এই সংস্করণে প্রতিটি Tournament-এর জন্য Admin আলাদাভাবে সর্বোচ্চ Team Member ১–৪ নির্ধারণ করতে পারবেন। নতুন টেবিলগুলো প্রথমবার চালুর সময় SQLAlchemy `create_all` দিয়ে স্বয়ংক্রিয়ভাবে তৈরি হবে; পুরোনো টেবিলের কলাম পরিবর্তন করা হয়নি, তাই বিদ্যমান Tournament/Payment/User ডেটা মুছে ফেলার migration প্রয়োজন নেই।
+
+### Admin
+- Tournament Create/Edit থেকে Solo/Duo/Trio/Squad (১–৪ জন) সেট করুন।
+- Poster image আপলোড করুন; ব্রাউজারে ছবিটি resize/compress করে ডেটাবেসে রাখা হয়।
+- Room ID ও Room Password সেট করুন। এগুলো শুধু approved participant দেখতে পাবে।
+- Tournament তালিকা থেকে Notice পাঠান; ওই Tournament-এর approved participant-দের Notification-এ যাবে।
+- Teams ট্যাব থেকে টিম ও সদস্যদের তালিকা দেখুন এবং প্রয়োজন হলে Team remove করুন।
+- Registrations/Payments থেকে participant approve করুন। Payment approval হলে registration-ও approved হয়।
+
+### Player
+- Payment/Registration Admin approve করলে Tournament Community খুলতে পারবে।
+- Team size ২–৪ হলে Team তৈরি, নাম নির্ধারণ ও approved participant-কে invite করা যাবে।
+- Invite পাওয়া Player Notifications নয়, Tournament Community-এর Team Requests অংশে Accept/Reject করতে পারবে।
+- Community-তে Tournament Notice, Room Details এবং Chat থাকবে।
+
+### গুরুত্বপূর্ণ
+- Payment এখানে manual reference submission; Admin-কে payment provider-এর official app-এ reference যাচাই করে approve করতে হবে। কোনো PIN, OTP বা password চাইবেন না।
+- Chat বর্তমানে refresh/send করলে নতুন মেসেজ লোড হয়; এটি WebSocket live chat নয়।
+- Poster-এর জন্য JPG/PNG/WebP image ব্যবহার করুন।
+- Render-এ আগের মতোই `pip install -r requirements.txt` এবং `uvicorn app.main:app --host 0.0.0.0 --port $PORT` ব্যবহার করুন। বিদ্যমান `DATABASE_URL`, `SECRET_KEY`, `ADMIN_EMAIL` অপরিবর্তিত রাখুন।

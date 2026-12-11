@@ -105,6 +105,56 @@ class SiteSetting(Base):
     key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     value: Mapped[str] = mapped_column(Text, default="")
 
+class TournamentConfig(Base):
+    __tablename__ = "tournament_configs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), unique=True, index=True)
+    max_members: Mapped[int] = mapped_column(Integer, default=1)
+    poster_data: Mapped[str] = mapped_column(Text, default="")
+    room_id: Mapped[str] = mapped_column(String(120), default="")
+    room_password: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class Team(Base):
+    __tablename__ = "teams"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), index=True)
+    captain_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    role: Mapped[str] = mapped_column(String(30), default="Member")
+
+class TeamInvite(Base):
+    __tablename__ = "team_invites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), index=True)
+    from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    to_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class TournamentNotice(Base):
+    __tablename__ = "tournament_notices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), index=True)
+    title: Mapped[str] = mapped_column(String(140))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class TournamentChat(Base):
+    __tablename__ = "tournament_chat"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    body: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
 class TournamentResult(Base):
     __tablename__ = "tournament_results"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -207,9 +257,144 @@ class ResultIn(BaseModel):
 class ProfileUpdate(BaseModel):
     display_name: str = Field(min_length=2, max_length=80)
 
+class TournamentConfigIn(BaseModel):
+    max_members: int = Field(ge=1, le=4)
+    poster_data: str = Field(default="", max_length=2800000)
+    room_id: str = Field(default="", max_length=120)
+    room_password: str = Field(default="", max_length=120)
+class TeamCreateIn(BaseModel):
+    tournament_id: int
+    name: str = Field(min_length=2, max_length=60)
+class TeamInviteIn(BaseModel):
+    user_id: int
+class InviteDecision(BaseModel):
+    accept: bool
+class CommunityMessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+class TournamentNoticeIn(BaseModel):
+    title: str = Field(min_length=3, max_length=140)
+    body: str = Field(min_length=1, max_length=3000)
+
 app = FastAPI(title="ArenaX API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
                    allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+
+# Tournament community, teams and admin-managed event settings.
+def require_approved(db: Session, user_id: int, tournament_id: int):
+    reg = db.query(Registration).filter_by(user_id=user_id, tournament_id=tournament_id).first()
+    if not reg or reg.status not in ("approved", "completed"):
+        raise HTTPException(status_code=403, detail="শুধু Admin-approved participant এই Tournament Community ব্যবহার করতে পারবে।")
+    return reg
+
+@app.get("/api/admin/tournaments/{tournament_id}/config")
+def get_tournament_config(tournament_id:int,admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    c=db.query(TournamentConfig).filter_by(tournament_id=tournament_id).first()
+    return {"max_members":c.max_members if c else 1,"poster_data":c.poster_data if c else "","room_id":c.room_id if c else "","room_password":c.room_password if c else ""}
+
+@app.put("/api/admin/tournaments/{tournament_id}/config")
+def save_tournament_config(tournament_id: int, data: TournamentConfigIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    if not db.get(Tournament, tournament_id): raise HTTPException(404, "Tournament not found.")
+    if data.poster_data and not data.poster_data.startswith("data:image/"):
+        raise HTTPException(400, "Poster must be an image data URL.")
+    cfg = db.query(TournamentConfig).filter_by(tournament_id=tournament_id).first()
+    if not cfg: cfg = TournamentConfig(tournament_id=tournament_id); db.add(cfg)
+    for k,v in data.model_dump().items(): setattr(cfg,k,v)
+    cfg.updated_at=datetime.utcnow(); db.commit()
+    return {"message":"Tournament settings saved."}
+
+@app.get("/api/tournaments/{tournament_id}/community")
+def tournament_community(tournament_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_approved(db,user.id,tournament_id)
+    t=db.get(Tournament,tournament_id)
+    if not t: raise HTTPException(404,"Tournament not found.")
+    cfg=db.query(TournamentConfig).filter_by(tournament_id=tournament_id).first()
+    notices=db.query(TournamentNotice).filter_by(tournament_id=tournament_id).order_by(TournamentNotice.id.desc()).limit(50).all()
+    msgs=db.query(TournamentChat).filter_by(tournament_id=tournament_id).order_by(TournamentChat.id.desc()).limit(100).all()[::-1]
+    team=db.query(Team).join(TeamMember).filter(Team.tournament_id==tournament_id,TeamMember.user_id==user.id).first()
+    team_data=None
+    if team:
+        members=db.query(TeamMember).filter_by(team_id=team.id).all()
+        team_data={"id":team.id,"name":team.name,"captain_id":team.captain_id,"members":[{"user_id":m.user_id,"name":db.get(User,m.user_id).display_name,"role":m.role} for m in members]}
+    return {"tournament":{"id":t.id,"title":t.title},"max_members":cfg.max_members if cfg else 1,"room_id":cfg.room_id if cfg else "","room_password":cfg.room_password if cfg else "","notices":[{"id":n.id,"title":n.title,"body":n.body,"created_at":n.created_at.isoformat()} for n in notices],"messages":[{"id":m.id,"user":db.get(User,m.user_id).display_name,"user_id":m.user_id,"body":m.body,"created_at":m.created_at.isoformat()} for m in msgs],"team":team_data}
+
+@app.post("/api/tournaments/{tournament_id}/teams")
+def create_team(tournament_id:int,data:TeamCreateIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_approved(db,user.id,tournament_id)
+    if data.tournament_id!=tournament_id: raise HTTPException(400,"Tournament mismatch.")
+    cfg=db.query(TournamentConfig).filter_by(tournament_id=tournament_id).first(); limit=cfg.max_members if cfg else 1
+    if limit<2: raise HTTPException(400,"এই Tournament-এ Admin Solo mode দিয়েছেন; Team তৈরি করা যাবে না।")
+    if db.query(TeamMember).join(Team).filter(Team.tournament_id==tournament_id,TeamMember.user_id==user.id).first(): raise HTTPException(409,"আপনি ইতিমধ্যে একটি Team-এ আছেন।")
+    team=Team(tournament_id=tournament_id,captain_id=user.id,name=data.name.strip());db.add(team);db.flush();db.add(TeamMember(team_id=team.id,user_id=user.id,role="Captain"));db.commit();return {"id":team.id,"message":"Team created."}
+
+@app.post("/api/teams/{team_id}/invite")
+def invite_team_member(team_id:int,data:TeamInviteIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    team=db.get(Team,team_id)
+    if not team or team.captain_id!=user.id: raise HTTPException(403,"শুধু Captain invite পাঠাতে পারবেন।")
+    require_approved(db,data.user_id,team.tournament_id)
+    cfg=db.query(TournamentConfig).filter_by(tournament_id=team.tournament_id).first(); limit=cfg.max_members if cfg else 1
+    if db.query(TeamMember).filter_by(team_id=team_id).count()>=limit: raise HTTPException(400,"Team full.")
+    if db.query(TeamMember).join(Team).filter(Team.tournament_id==team.tournament_id,TeamMember.user_id==data.user_id).first(): raise HTTPException(409,"এই User ইতিমধ্যে Team-এ আছেন।")
+    if db.query(TeamInvite).filter_by(team_id=team_id,to_user_id=data.user_id,status="pending").first(): raise HTTPException(409,"Invite already pending.")
+    inv=TeamInvite(team_id=team_id,from_user_id=user.id,to_user_id=data.user_id);db.add(inv);add_notification(db,data.user_id,"Team invitation",f"{user.display_name} আপনাকে {team.name} Team-এ যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন। Notifications থেকে সিদ্ধান্ত নিন।");db.commit();return {"message":"Invitation sent."}
+
+@app.get("/api/teams/invitations")
+def team_invitations(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    rows=db.query(TeamInvite).filter_by(to_user_id=user.id,status="pending").order_by(TeamInvite.id.desc()).all()
+    return [{"id":x.id,"team_id":x.team_id,"team":db.get(Team,x.team_id).name,"from":db.get(User,x.from_user_id).display_name} for x in rows]
+
+@app.post("/api/teams/invitations/{invite_id}")
+def decide_invite(invite_id:int,data:InviteDecision,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    inv=db.get(TeamInvite,invite_id)
+    if not inv or inv.to_user_id!=user.id or inv.status!="pending": raise HTTPException(404,"Invitation not found.")
+    if data.accept:
+        team=db.get(Team,inv.team_id);require_approved(db,user.id,team.tournament_id)
+        cfg=db.query(TournamentConfig).filter_by(tournament_id=team.tournament_id).first();limit=cfg.max_members if cfg else 1
+        if db.query(TeamMember).filter_by(team_id=team.id).count()>=limit: raise HTTPException(400,"Team is already full.")
+        if db.query(TeamMember).join(Team).filter(Team.tournament_id==team.tournament_id,TeamMember.user_id==user.id).first(): raise HTTPException(409,"আপনি ইতিমধ্যে অন্য Team-এ আছেন।")
+        db.add(TeamMember(team_id=team.id,user_id=user.id,role="Member"));add_notification(db,team.captain_id,"Team request accepted",f"{user.display_name} আপনার Team-এ যোগ দিয়েছেন।")
+    inv.status="accepted" if data.accept else "rejected";db.commit();return {"message":"Accepted." if data.accept else "Rejected."}
+
+@app.get("/api/tournaments/{tournament_id}/participants")
+def approved_tournament_participants(tournament_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_approved(db,user.id,tournament_id)
+    regs=db.query(Registration).filter(Registration.tournament_id==tournament_id,Registration.status.in_(["approved","completed"])).all()
+    return [{"user_id":r.user_id,"name":db.get(User,r.user_id).display_name} for r in regs if r.user_id!=user.id]
+
+@app.post("/api/tournaments/{tournament_id}/chat")
+def send_tournament_chat(tournament_id:int,data:CommunityMessageIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_approved(db,user.id,tournament_id);m=TournamentChat(tournament_id=tournament_id,user_id=user.id,body=data.body.strip());db.add(m);db.commit();return {"message":"Sent."}
+
+@app.post("/api/admin/tournaments/{tournament_id}/notices")
+def post_tournament_notice(tournament_id:int,data:TournamentNoticeIn,admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    if not db.get(Tournament,tournament_id): raise HTTPException(404,"Tournament not found.")
+    n=TournamentNotice(tournament_id=tournament_id,**data.model_dump());db.add(n)
+    regs=db.query(Registration).filter(Registration.tournament_id==tournament_id,Registration.status.in_(["approved","completed"])).all()
+    for r in regs: add_notification(db,r.user_id,"Tournament notice: "+data.title,data.body)
+    db.commit();return {"message":"Notice published."}
+
+@app.get("/api/admin/teams")
+def admin_teams(admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    out=[]
+    for team in db.query(Team).order_by(Team.id.desc()).all():
+        t=db.get(Tournament,team.tournament_id);members=db.query(TeamMember).filter_by(team_id=team.id).all()
+        out.append({"id":team.id,"name":team.name,"tournament":t.title if t else "Removed","tournament_id":team.tournament_id,"members":[{"name":db.get(User,m.user_id).display_name,"role":m.role} for m in members]})
+    return out
+
+@app.delete("/api/admin/teams/{team_id}")
+def admin_delete_team(team_id:int,admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    team=db.get(Team,team_id)
+    if not team: raise HTTPException(404,"Team not found.")
+    db.query(TeamMember).filter_by(team_id=team_id).delete()
+    db.query(TeamInvite).filter_by(team_id=team_id).delete()
+    db.delete(team);db.commit();return {"message":"Team removed by admin."}
+
+@app.get("/api/admin/tournaments/{tournament_id}/participants")
+def tournament_participants(tournament_id:int,admin:User=Depends(admin_user),db:Session=Depends(get_db)):
+    regs=db.query(Registration).filter(Registration.tournament_id==tournament_id,Registration.status.in_(["approved","completed"])).all()
+    return [{"user_id":r.user_id,"name":db.get(User,r.user_id).display_name,"email":db.get(User,r.user_id).email} for r in regs]
+
+
+
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 @app.get("/")
@@ -253,7 +438,7 @@ def tournaments(db: Session = Depends(get_db)):
     return [{"id": t.id, "title": t.title, "game": t.game, "mode": t.mode,
              "date_label": t.date_label, "entry_fee": t.entry_fee,
              "entry_fee_label": "Free" if t.entry_fee == 0 else f"৳ {t.entry_fee}",
-             "prize_pool": t.prize_pool, "status": t.status} for t in rows]
+             "prize_pool": t.prize_pool, "status": t.status, "poster_data": (db.query(TournamentConfig).filter_by(tournament_id=t.id).first().poster_data if db.query(TournamentConfig).filter_by(tournament_id=t.id).first() else ""), "max_members": (db.query(TournamentConfig).filter_by(tournament_id=t.id).first().max_members if db.query(TournamentConfig).filter_by(tournament_id=t.id).first() else 1)} for t in rows]
 
 @app.post("/api/tournaments/{tournament_id}/register")
 def register_tournament(tournament_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -275,7 +460,7 @@ def my_registrations(user: User = Depends(current_user), db: Session = Depends(g
     result = []
     for r in rows:
         t = db.get(Tournament, r.tournament_id)
-        result.append({"id": r.id, "tournament": t.title if t else "Removed tournament", "status": r.status})
+        result.append({"id": r.id, "tournament_id": r.tournament_id, "tournament": t.title if t else "Removed tournament", "status": r.status})
     return result
 
 @app.get("/api/announcements")
