@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lucide@latest"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<link rel="stylesheet" href="/static/css/style.css?v=3">
+<link rel="stylesheet" href="/static/css/style.css?v=4">
 </head>
 <body>
 <div class="layout">
@@ -52,12 +52,12 @@
 </div>
 <div class="right">
 <article class="panel"><div class="panel-head"><h2><i data-lucide="calendar-days"></i>Upcoming Tournaments</h2><a href="#tournaments">View All →</a></div><div id="tournamentList" class="tournament-list"><div class="loading">Loading tournaments…</div></div></article>
-<article class="offer"><div><label>Special Offer</label><h2>Tournament Updates</h2><p>Stay informed about upcoming events</p><button data-toast="Browse the tournament list for current events.">View Events →</button></div><span class="gift">🎁</span></article>
+<article class="offer community-offer hidden" id="communityCard"><div><label>OFFICIAL COMMUNITY</label><h2>Join Our YouTube Community</h2><p>Get tournament updates, announcements & highlights.</p><a class="community-cta" id="communityLinkButton" href="#" target="_blank" rel="noopener noreferrer">▶ Visit YouTube Community <span>↗</span></a></div><span class="youtube-mark">▶</span></article>
 </div></section>
 <section id="adminView" class="admin-view hidden"></section>
 <footer>Made for players, built for champions. <span>ArenaX © 2026</span></footer>
 </main></div>
 <div class="toast" id="toast"></div>
 <div class="modal hidden" id="authModal"><div class="modal-card"><button class="close" id="authClose">×</button><h2 id="authTitle">Sign in</h2><p class="modal-muted">Use your ArenaX account</p><form id="authForm"><label id="nameWrap" class="hidden">Display name<input id="displayName" autocomplete="name"></label><label>Email<input id="email" type="email" required autocomplete="email"></label><label>Password<input id="password" type="password" required minlength="8" autocomplete="current-password"></label><button class="primary full" id="authSubmit">Sign in</button></form><p class="switch-auth" id="authSwitch">New here? <button type="button">Create account</button></p><p class="modal-muted" id="authMessage"></p></div></div>
-<script src="/static/js/app.js?v=3"></script>
+<script src="/static/js/app.js?v=4"></script>
 </body></html>

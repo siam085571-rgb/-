@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import create_engine, String, Integer, DateTime, Boolean, ForeignKey, Text
+from sqlalchemy import create_engine, String, Integer, DateTime, Boolean, ForeignKey, Text, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from werkzeug.security import generate_password_hash, check_password_hash
 from jose import jwt, JWTError
@@ -52,6 +52,7 @@ class Tournament(Base):
     prize_pool: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(30), default="upcoming")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    live_url: Mapped[str] = mapped_column(String(500), default="")
 
 class Registration(Base):
     __tablename__ = "registrations"
@@ -166,6 +167,10 @@ class TournamentResult(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 Base.metadata.create_all(bind=engine)
+# Additive migration keeps existing Render databases and tournament records intact.
+if "live_url" not in {column["name"] for column in inspect(engine).get_columns("tournaments")}:
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE tournaments ADD COLUMN live_url VARCHAR(500) NOT NULL DEFAULT ''"))
 
 def get_db():
     db = SessionLocal()
@@ -215,6 +220,7 @@ class TournamentIn(BaseModel):
     entry_fee: int = Field(default=0, ge=0, le=100000)
     prize_pool: int = Field(default=0, ge=0, le=100000000)
     status: str = Field(default="upcoming", pattern="^(upcoming|live|completed|cancelled)$")
+    live_url: str = Field(default="", max_length=500)
 
 class AnnouncementIn(BaseModel):
     title: str = Field(min_length=3, max_length=140)
@@ -435,15 +441,29 @@ def me(user: User = Depends(current_user)):
 @app.get("/api/tournaments")
 def tournaments(db: Session = Depends(get_db)):
     rows = db.query(Tournament).filter(Tournament.is_active == True).order_by(Tournament.id).all()
-    return [{"id": t.id, "title": t.title, "game": t.game, "mode": t.mode,
-             "date_label": t.date_label, "entry_fee": t.entry_fee,
-             "entry_fee_label": "Free" if t.entry_fee == 0 else f"৳ {t.entry_fee}",
-             "prize_pool": t.prize_pool, "status": t.status, "poster_data": (db.query(TournamentConfig).filter_by(tournament_id=t.id).first().poster_data if db.query(TournamentConfig).filter_by(tournament_id=t.id).first() else ""), "max_members": (db.query(TournamentConfig).filter_by(tournament_id=t.id).first().max_members if db.query(TournamentConfig).filter_by(tournament_id=t.id).first() else 1)} for t in rows]
+    output = []
+    for t in rows:
+        cfg = db.query(TournamentConfig).filter_by(tournament_id=t.id).first()
+        results = db.query(TournamentResult).filter_by(tournament_id=t.id).order_by(TournamentResult.placement.asc()).all()
+        output.append({
+            "id": t.id, "title": t.title, "game": t.game, "mode": t.mode,
+            "date_label": t.date_label, "entry_fee": t.entry_fee,
+            "entry_fee_label": "Free" if t.entry_fee == 0 else f"৳ {t.entry_fee}",
+            "prize_pool": t.prize_pool, "status": t.status,
+            "poster_data": cfg.poster_data if cfg else "",
+            "max_members": cfg.max_members if cfg else 1,
+            "live_url": t.live_url or "",
+            "results": [{"player_name": r.player_name, "placement": r.placement,
+                         "points": r.points, "note": r.note} for r in results]
+        })
+    return output
 
 @app.post("/api/tournaments/{tournament_id}/register")
 def register_tournament(tournament_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     tournament = db.get(Tournament, tournament_id)
     if not tournament or not tournament.is_active: raise HTTPException(status_code=404, detail="Tournament not found.")
+    if tournament.status in ("completed", "cancelled"):
+        raise HTTPException(status_code=403, detail="এই Tournament শেষ/বন্ধ। এখন আর Registration করা যাবে না।")
     existing = db.query(Registration).filter_by(user_id=user.id, tournament_id=tournament_id).first()
     if existing: raise HTTPException(status_code=409, detail="You are already registered.")
     if tournament.entry_fee > 0:
@@ -468,8 +488,19 @@ def announcements(db: Session = Depends(get_db)):
     return [{"id": a.id, "title": a.title, "body": a.body, "created_at": a.created_at.isoformat()}
             for a in db.query(Announcement).order_by(Announcement.id.desc()).limit(30).all()]
 
+def validate_youtube_live_url(value: str):
+    value = (value or "").strip()
+    if not value:
+        return
+    from urllib.parse import urlparse
+    parsed = urlparse(value)
+    allowed = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"}
+    if parsed.scheme != "https" or parsed.netloc.lower() not in allowed:
+        raise HTTPException(status_code=400, detail="Live stream link must be a valid HTTPS YouTube URL.")
+
 @app.post("/api/admin/tournaments")
 def create_tournament(data: TournamentIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    validate_youtube_live_url(data.live_url)
     t = Tournament(**data.model_dump())
     db.add(t); db.commit(); db.refresh(t)
     return {"id": t.id, "title": t.title, "status": "created"}
@@ -534,11 +565,13 @@ def admin_tournaments(admin: User = Depends(admin_user), db: Session = Depends(g
     rows = db.query(Tournament).order_by(Tournament.id.desc()).all()
     return [{"id": t.id, "title": t.title, "game": t.game, "mode": t.mode,
              "date_label": t.date_label, "entry_fee": t.entry_fee,
-             "prize_pool": t.prize_pool, "status": t.status, "is_active": t.is_active}
+             "prize_pool": t.prize_pool, "status": t.status, "is_active": t.is_active,
+             "live_url": t.live_url or ""}
             for t in rows]
 
 @app.put("/api/admin/tournaments/{tournament_id}")
 def update_tournament(tournament_id: int, data: TournamentIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    validate_youtube_live_url(data.live_url)
     t = db.get(Tournament, tournament_id)
     if not t:
         raise HTTPException(status_code=404, detail="Tournament not found.")
@@ -582,6 +615,34 @@ def delete_announcement(announcement_id: int, admin: User = Depends(admin_user),
 def add_notification(db: Session, user_id: int, title: str, body: str):
     db.add(Notification(user_id=user_id, title=title, body=body))
 
+@app.get("/api/site/community-link")
+def public_community_link(db: Session = Depends(get_db)):
+    item = db.query(SiteSetting).filter_by(key="youtube_community_url").first()
+    return {"url": item.value if item else ""}
+
+class CommunityLinkIn(BaseModel):
+    url: str = Field(default="", max_length=500)
+
+@app.get("/api/admin/community-link")
+def admin_get_community_link(admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    return public_community_link(db)
+
+@app.put("/api/admin/community-link")
+def admin_set_community_link(data: CommunityLinkIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    value = data.url.strip()
+    if value:
+        from urllib.parse import urlparse
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or parsed.netloc.lower() not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+            raise HTTPException(status_code=400, detail="একটি সঠিক YouTube Community URL দিন।")
+    item = db.query(SiteSetting).filter_by(key="youtube_community_url").first()
+    if item:
+        item.value = value
+    else:
+        db.add(SiteSetting(key="youtube_community_url", value=value))
+    db.commit()
+    return {"url": value, "message": "YouTube Community link saved."}
+
 @app.get("/api/notifications")
 def my_notifications(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.query(Notification).filter_by(user_id=user.id).order_by(Notification.id.desc()).limit(60).all()
@@ -618,6 +679,8 @@ def submit_payment(data: PaymentIn, user: User = Depends(current_user), db: Sess
     tournament = db.get(Tournament, data.tournament_id)
     if not tournament or not tournament.is_active:
         raise HTTPException(status_code=404, detail="Tournament not found.")
+    if tournament.status in ("completed", "cancelled"):
+        raise HTTPException(status_code=403, detail="এই Tournament শেষ/বন্ধ। নতুন Payment গ্রহণ করা হচ্ছে না।")
     if tournament.entry_fee <= 0:
         raise HTTPException(status_code=400, detail="This tournament does not require a payment.")
     if data.method != settings["method_name"]:
@@ -740,6 +803,8 @@ def admin_add_result(data: ResultIn, admin: User = Depends(admin_user), db: Sess
     t=db.get(Tournament,data.tournament_id)
     if not t: raise HTTPException(status_code=404,detail="Tournament not found.")
     row=TournamentResult(**data.model_dump()); db.add(row)
+    # Publishing final results marks the event completed and closes new registration/payment.
+    t.status = "completed"
     users=db.query(User).all()
     for u in users: add_notification(db,u.id,"Tournament result published",f"Results for {t.title} have been updated.")
     db.commit(); db.refresh(row)
